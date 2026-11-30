@@ -1,0 +1,356 @@
+import 'dart:convert';
+import 'package:kosmos_core/kosmos_core.dart';
+import 'package:test/test.dart';
+
+Item makeItem({
+  String id = 'item-1',
+  ItemKind kind = ItemKind.task,
+  String title = 'Test item',
+  String? why,
+  String? body,
+  String? parentId,
+  String? areaId,
+  Set<String> dependsOn = const {},
+  ItemState state = ItemState.initial,
+  Progress progress = const NoProgress(),
+  DateTime? createdAt,
+  DateTime? updatedAt,
+  DateTime? deadline,
+  Recurrence? recurrence,
+  int? importance,
+  int? effortMinutes,
+  Set<String> requires = const {},
+}) {
+  return Item(
+    id: id,
+    kind: kind,
+    title: title,
+    why: why,
+    body: body,
+    parentId: parentId,
+    areaId: areaId,
+    dependsOn: dependsOn,
+    state: state,
+    progress: progress,
+    createdAt: createdAt ?? DateTime.utc(2026, 11, 30, 10),
+    updatedAt: updatedAt,
+    deadline: deadline,
+    recurrence: recurrence,
+    importance: importance,
+    effortMinutes: effortMinutes,
+    requires: requires,
+  );
+}
+
+Item roundTrip(Item original) {
+  return Item.fromJson(original.toJson());
+}
+
+void main() {
+  group('Item serialization integrity', () {
+    test('minimal item survives a JSON round trip', () {
+      final original = makeItem();
+
+      final restored = roundTrip(original);
+
+      expect(restored.toJson(), equals(original.toJson()));
+    });
+
+    test('all optional fields survive a round trip', () {
+      final original = makeItem(
+        id: 'full-item',
+        kind: ItemKind.project,
+        title: 'Build KOSMOS',
+        why: 'Create a personal operating system',
+        body: 'Project notes and context',
+        parentId: 'mission-1',
+        areaId: 'technology',
+        dependsOn: {'task-b', 'task-a'},
+        state: const ItemState(
+          Intention.pursuing,
+          Condition.active,
+        ),
+        progress: QuantifiedProgress(
+          current: 37,
+          target: 100,
+          unit: 'tests',
+        ),
+        createdAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+        updatedAt: DateTime.utc(2026, 2, 3, 4, 5, 6),
+        deadline: DateTime.utc(2027, 3, 4, 5, 6, 7),
+        importance: 5,
+        effortMinutes: 120,
+        requires: {'laptop', 'internet'},
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.toJson(), equals(original.toJson()));
+      expect(restored.id, original.id);
+      expect(restored.kind, original.kind);
+      expect(restored.title, original.title);
+      expect(restored.why, original.why);
+      expect(restored.body, original.body);
+      expect(restored.parentId, original.parentId);
+      expect(restored.areaId, original.areaId);
+      expect(restored.dependsOn, original.dependsOn);
+      expect(restored.state, original.state);
+      expect(restored.progress.toJson(), original.progress.toJson());
+      expect(restored.createdAt, original.createdAt);
+      expect(restored.updatedAt, original.updatedAt);
+      expect(restored.deadline, original.deadline);
+      expect(restored.importance, original.importance);
+      expect(restored.effortMinutes, original.effortMinutes);
+      expect(restored.requires, original.requires);
+    });
+
+    test('every ItemKind survives serialization', () {
+      for (final kind in ItemKind.values) {
+        final original = makeItem(
+          id: 'kind-${kind.name}',
+          kind: kind,
+          recurrence: kind == ItemKind.routine
+              ? EveryNDays(2)
+              : null,
+        );
+
+        final restored = roundTrip(original);
+
+        expect(
+          restored.kind,
+          kind,
+          reason: '${kind.name} should survive serialization',
+        );
+        expect(restored.toJson(), equals(original.toJson()));
+      }
+    });
+
+    test('null optional fields remain null', () {
+      final original = makeItem();
+
+      final restored = roundTrip(original);
+
+      expect(restored.why, isNull);
+      expect(restored.body, isNull);
+      expect(restored.parentId, isNull);
+      expect(restored.areaId, isNull);
+      expect(restored.deadline, isNull);
+      expect(restored.recurrence, isNull);
+      expect(restored.importance, isNull);
+      expect(restored.effortMinutes, isNull);
+    });
+
+    test('empty collections survive serialization', () {
+      final original = makeItem();
+
+      final restored = roundTrip(original);
+
+      expect(restored.dependsOn, isEmpty);
+      expect(restored.requires, isEmpty);
+    });
+
+    test('collections survive serialization without losing elements', () {
+      final original = makeItem(
+        dependsOn: {'dependency-c', 'dependency-a', 'dependency-b'},
+        requires: {'workshop', 'laptop', 'internet'},
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.dependsOn, original.dependsOn);
+      expect(restored.requires, original.requires);
+    });
+
+    test('serialized collections have deterministic ordering', () {
+      final first = makeItem(
+        dependsOn: {'z', 'a', 'm'},
+        requires: {'workshop', 'internet', 'laptop'},
+      );
+
+      final second = makeItem(
+        dependsOn: {'m', 'z', 'a'},
+        requires: {'laptop', 'workshop', 'internet'},
+      );
+
+      expect(first.toJson(), equals(second.toJson()));
+      expect(first.toJson()['dependsOn'], ['a', 'm', 'z']);
+      expect(first.toJson()['requires'], ['internet', 'laptop', 'workshop']);
+    });
+
+    test('createdAt is serialized in UTC', () {
+      final original = makeItem(
+        createdAt: DateTime.utc(2026, 11, 30, 10, 30),
+      );
+
+      final json = original.toJson();
+
+      expect(json['createdAt'], '2026-11-30T10:30:00.000Z');
+    });
+
+    test('updatedAt defaults to createdAt and survives round trip', () {
+      final original = makeItem(
+        createdAt: DateTime.utc(2026, 5, 10, 8),
+      );
+
+      expect(original.updatedAt, original.createdAt);
+
+      final restored = roundTrip(original);
+
+      expect(restored.updatedAt, original.createdAt);
+    });
+
+    test('deadline is serialized in UTC', () {
+      final original = makeItem(
+        deadline: DateTime.utc(2027, 1, 15, 12, 30),
+      );
+
+      final json = original.toJson();
+
+      expect(json['deadline'], '2027-01-15T12:30:00.000Z');
+    });
+
+    test('routine recurrence survives round trip', () {
+      final original = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(3, graceDays: 2),
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.recurrence, isA<EveryNDays>());
+      expect(restored.recurrence!.toJson(),
+          original.recurrence!.toJson());
+      expect(restored.toJson(), equals(original.toJson()));
+    });
+
+    test('weekly recurrence survives round trip', () {
+      final original = makeItem(
+        kind: ItemKind.routine,
+        recurrence: Weekly({5, 1, 3}, graceDays: 4),
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.recurrence, isA<Weekly>());
+      expect(restored.recurrence!.toJson(),
+          original.recurrence!.toJson());
+      expect(restored.toJson(), equals(original.toJson()));
+    });
+
+    test('state survives round trip', () {
+      final states = [
+        ItemState.initial,
+        const ItemState(Intention.pursuing, Condition.active),
+        const ItemState(Intention.pursuing, Condition.waiting),
+        const ItemState(Intention.pursuing, Condition.blocked),
+        const ItemState(Intention.pursuing, Condition.unavailable),
+        const ItemState(Intention.parked, Condition.ready),
+        const ItemState(Intention.parked, Condition.blocked),
+        const ItemState(Intention.dropped, Condition.ready),
+        const ItemState(Intention.completed, Condition.ready),
+      ];
+
+      for (final state in states) {
+        final original = makeItem(state: state);
+        final restored = roundTrip(original);
+
+        expect(
+          restored.state,
+          state,
+          reason: 'State $state should survive serialization',
+        );
+      }
+    });
+
+    test('NoProgress survives round trip', () {
+      final original = makeItem(progress: const NoProgress());
+
+      final restored = roundTrip(original);
+
+      expect(restored.progress, isA<NoProgress>());
+      expect(restored.progress.toJson(), original.progress.toJson());
+    });
+
+    test('ChecklistProgress survives round trip', () {
+      final original = makeItem(
+        progress: ChecklistProgress([
+          const ChecklistItem(
+            id: 'step-1',
+            text: 'Install Dart',
+            done: true,
+            note: 'Completed',
+          ),
+          const ChecklistItem(
+            id: 'step-2',
+            text: 'Run tests',
+          ),
+          const ChecklistItem(
+            id: 'step-3',
+            text: 'Commit changes',
+            done: false,
+            note: 'Awaiting verification',
+          ),
+        ]),
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.progress, isA<ChecklistProgress>());
+      expect(restored.progress.toJson(), original.progress.toJson());
+      expect(
+        (restored.progress as ChecklistProgress).doneCount,
+        1,
+      );
+    });
+
+    test('QuantifiedProgress survives round trip', () {
+      final original = makeItem(
+        progress: QuantifiedProgress(
+          current: 125.5,
+          target: 100,
+          unit: 'km',
+        ),
+      );
+
+      final restored = roundTrip(original);
+
+      expect(restored.progress, isA<QuantifiedProgress>());
+      expect(restored.progress.toJson(), original.progress.toJson());
+      expect(
+        (restored.progress as QuantifiedProgress).overachieved,
+        isTrue,
+      );
+    });
+
+    test('serialization does not mutate the original item', () {
+      final original = makeItem(
+        dependsOn: {'b', 'a'},
+        requires: {'z', 'x'},
+      );
+
+      final before = original.toJson();
+
+      original.toJson();
+      roundTrip(original);
+
+      expect(original.toJson(), equals(before));
+    });
+
+    test('serialized JSON can be encoded and decoded by dart:convert', () {
+      final original = makeItem(
+        why: 'Important',
+        progress: QuantifiedProgress(
+          current: 3,
+          target: 10,
+          unit: 'units',
+        ),
+      );
+
+      final encoded = jsonEncode(original.toJson());
+      final decoded = jsonDecode(encoded) as Map<String, dynamic>;
+      final restored = Item.fromJson(decoded);
+
+      expect(restored.toJson(), equals(original.toJson()));
+    });
+  });
+}
