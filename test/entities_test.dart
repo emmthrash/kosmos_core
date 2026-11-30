@@ -15,6 +15,7 @@ void main() {
     int? effortMinutes,
     DateTime? updatedAt,
     Recurrence? recurrence,
+    ItemState state = ItemState.initial,
   }) {
     return Item(
       id: id,
@@ -28,14 +29,15 @@ void main() {
       createdAt: created,
       updatedAt: updatedAt,
       recurrence: recurrence,
+      state: state,
     );
   }
 
   group('Item entity integrity', () {
     // 1
-    test('rejects empty and whitespace-only IDs', () {
+    test('rejects empty IDs but permits whitespace-only IDs', () {
       expect(() => makeItem(id: ''), throwsArgumentError);
-      expect(() => makeItem(id: '   '), isNot(throwsArgumentError));
+      expect(() => makeItem(id: '   '), returnsNormally);
     });
 
     // 2
@@ -90,7 +92,10 @@ void main() {
       );
 
       expect(
-        () => makeItem(kind: ItemKind.task, recurrence: EveryNDays(1)),
+        () => makeItem(
+          kind: ItemKind.task,
+          recurrence: EveryNDays(1),
+        ),
         throwsArgumentError,
       );
     });
@@ -100,8 +105,10 @@ void main() {
       expect(() => makeItem(requires: {''}), throwsArgumentError);
       expect(() => makeItem(requires: {'   '}), throwsArgumentError);
 
-      expect(makeItem(requires: {'laptop', 'workshop'}).requires,
-          {'laptop', 'workshop'});
+      expect(
+        makeItem(requires: {'laptop', 'workshop'}).requires,
+        {'laptop', 'workshop'},
+      );
     });
 
     // 10
@@ -137,6 +144,68 @@ void main() {
       expect(
         makeItem(updatedAt: customUpdated).updatedAt,
         customUpdated,
+      );
+    });
+
+    // 11
+    test('rejects empty titles', () {
+      expect(() => makeItem(title: ''), throwsArgumentError);
+    });
+
+    // 12
+    test('rejects whitespace-only titles', () {
+      expect(() => makeItem(title: '   '), throwsArgumentError);
+      expect(() => makeItem(title: '\n\t'), throwsArgumentError);
+    });
+
+    // 13
+    test('accepts valid routine recurrence types', () {
+      final daily = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(1),
+      );
+
+      final weekly = makeItem(
+        kind: ItemKind.routine,
+        recurrence: Weekly({1, 3, 5}),
+      );
+
+      expect(daily.recurrence, isA<EveryNDays>());
+      expect(weekly.recurrence, isA<Weekly>());
+    });
+
+    // 14
+    test('EveryNDays rejects invalid intervals', () {
+      expect(() => EveryNDays(0), throwsArgumentError);
+      expect(() => EveryNDays(-1), throwsArgumentError);
+      expect(() => EveryNDays(3651), throwsArgumentError);
+    });
+
+    // 15
+    test('recurrence rejects invalid grace days', () {
+      expect(() => EveryNDays(1, graceDays: -1), throwsArgumentError);
+      expect(() => EveryNDays(1, graceDays: 366), throwsArgumentError);
+    });
+
+    // 16
+    test('Weekly rejects empty weekdays', () {
+      expect(() => Weekly({}), throwsArgumentError);
+    });
+
+    // 17
+    test('Weekly rejects weekdays outside 1..7', () {
+      expect(() => Weekly({0}), throwsArgumentError);
+      expect(() => Weekly({8}), throwsArgumentError);
+      expect(() => Weekly({1, 8}), throwsArgumentError);
+    });
+
+    // 18
+    test('rejects invalid states during Item construction', () {
+      expect(
+        () => makeItem(
+          state: ItemState(Intention.completed, Condition.active),
+        ),
+        throwsA(isA<InvalidStateException>()),
       );
     });
   });
