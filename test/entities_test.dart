@@ -8,28 +8,38 @@ void main() {
     String id = 'item-1',
     ItemKind kind = ItemKind.task,
     String title = 'Test item',
+    String? why,
+    String? body,
     String? parentId,
+    String? areaId,
     Set<String> dependsOn = const {},
     Set<String> requires = const {},
     int? importance,
     int? effortMinutes,
     DateTime? updatedAt,
+    DateTime? deadline,
     Recurrence? recurrence,
     ItemState state = ItemState.initial,
+    Progress progress = const NoProgress(),
   }) {
     return Item(
       id: id,
       kind: kind,
       title: title,
+      why: why,
+      body: body,
       parentId: parentId,
+      areaId: areaId,
       dependsOn: dependsOn,
       requires: requires,
       importance: importance,
       effortMinutes: effortMinutes,
       createdAt: created,
       updatedAt: updatedAt,
+      deadline: deadline,
       recurrence: recurrence,
       state: state,
+      progress: progress,
     );
   }
 
@@ -206,6 +216,238 @@ void main() {
           state: ItemState(Intention.completed, Condition.active),
         ),
         throwsA(isA<InvalidStateException>()),
+      );
+    });
+  });
+
+  group('Item copyWith behavior', () {
+    // 19
+    test('updates supplied scalar fields', () {
+      final deadline = DateTime.utc(2026, 12, 15);
+      final updated = DateTime.utc(2026, 12, 1);
+
+      final original = makeItem(
+        why: 'Original reason',
+        body: 'Original body',
+        parentId: 'parent-a',
+        areaId: 'area-a',
+        importance: 2,
+        effortMinutes: 30,
+      );
+
+      final copy = original.copyWith(
+        title: 'Updated title',
+        why: 'Updated reason',
+        body: 'Updated body',
+        parentId: 'parent-b',
+        areaId: 'area-b',
+        importance: 5,
+        effortMinutes: 90,
+        deadline: deadline,
+        updatedAt: updated,
+      );
+
+      expect(copy.title, 'Updated title');
+      expect(copy.why, 'Updated reason');
+      expect(copy.body, 'Updated body');
+      expect(copy.parentId, 'parent-b');
+      expect(copy.areaId, 'area-b');
+      expect(copy.importance, 5);
+      expect(copy.effortMinutes, 90);
+      expect(copy.deadline, deadline);
+      expect(copy.updatedAt, updated);
+    });
+
+    // 20
+    test('clear flags remove nullable text and hierarchy fields', () {
+      final original = makeItem(
+        why: 'Reason',
+        body: 'Body',
+        parentId: 'parent',
+        areaId: 'area',
+      );
+
+      final copy = original.copyWith(
+        clearWhy: true,
+        clearBody: true,
+        clearParent: true,
+        clearArea: true,
+      );
+
+      expect(copy.why, isNull);
+      expect(copy.body, isNull);
+      expect(copy.parentId, isNull);
+      expect(copy.areaId, isNull);
+    });
+
+    // 21
+    test('clear flags remove deadline and optional numeric fields', () {
+      final original = makeItem(
+        deadline: DateTime.utc(2026, 12, 15),
+        importance: 4,
+        effortMinutes: 60,
+      );
+
+      final copy = original.copyWith(
+        clearDeadline: true,
+        clearImportance: true,
+        clearEffort: true,
+      );
+
+      expect(copy.deadline, isNull);
+      expect(copy.importance, isNull);
+      expect(copy.effortMinutes, isNull);
+    });
+
+    // 22
+    test('replaces collections with immutable copies', () {
+      final original = makeItem(
+        dependsOn: {'a'},
+        requires: {'laptop'},
+      );
+
+      final dependencies = {'b', 'c'};
+      final requirements = {'workshop'};
+
+      final copy = original.copyWith(
+        dependsOn: dependencies,
+        requires: requirements,
+      );
+
+      dependencies.add('d');
+      requirements.add('internet');
+
+      expect(copy.dependsOn, {'b', 'c'});
+      expect(copy.requires, {'workshop'});
+
+      expect(
+        () => copy.dependsOn.add('e'),
+        throwsUnsupportedError,
+      );
+
+      expect(
+        () => copy.requires.add('e'),
+        throwsUnsupportedError,
+      );
+    });
+
+    // 23
+    test('preserves unchanged fields including routine recurrence', () {
+      final routine = makeItem(
+        id: 'routine-1',
+        kind: ItemKind.routine,
+        title: 'Exercise',
+        why: 'Stay healthy',
+        body: 'Training notes',
+        parentId: 'parent',
+        areaId: 'health',
+        dependsOn: {'prep'},
+        requires: {'gym'},
+        state: ItemState(Intention.pursuing, Condition.active),
+        recurrence: Weekly({1, 3, 5}),
+        importance: 4,
+        effortMinutes: 45,
+        deadline: DateTime.utc(2026, 12, 20),
+      );
+
+      final copy = routine.copyWith(title: 'Updated exercise');
+
+      expect(copy.id, routine.id);
+      expect(copy.kind, routine.kind);
+      expect(copy.title, 'Updated exercise');
+      expect(copy.createdAt, routine.createdAt);
+      expect(copy.why, routine.why);
+      expect(copy.body, routine.body);
+      expect(copy.parentId, routine.parentId);
+      expect(copy.areaId, routine.areaId);
+      expect(copy.dependsOn, routine.dependsOn);
+      expect(copy.requires, routine.requires);
+      expect(copy.state, routine.state);
+      expect(copy.progress, routine.progress);
+      expect(copy.recurrence, routine.recurrence);
+      expect(copy.importance, routine.importance);
+      expect(copy.effortMinutes, routine.effortMinutes);
+      expect(copy.deadline, routine.deadline);
+      expect(copy.updatedAt, routine.updatedAt);
+    });
+
+    // 24
+    test('copyWith does not mutate the original item', () {
+      final original = makeItem(
+        title: 'Original',
+        why: 'Original reason',
+        importance: 2,
+        dependsOn: {'a'},
+      );
+
+      final copy = original.copyWith(
+        title: 'Changed',
+        why: 'Changed reason',
+        importance: 5,
+        dependsOn: {'b'},
+      );
+
+      expect(original.title, 'Original');
+      expect(original.why, 'Original reason');
+      expect(original.importance, 2);
+      expect(original.dependsOn, {'a'});
+
+      expect(copy.title, 'Changed');
+      expect(copy.why, 'Changed reason');
+      expect(copy.importance, 5);
+      expect(copy.dependsOn, {'b'});
+    });
+
+    // 25
+    test('clear flags take precedence over supplied replacement values', () {
+      final original = makeItem(
+        why: 'Original why',
+        body: 'Original body',
+        parentId: 'original-parent',
+        areaId: 'original-area',
+        deadline: DateTime.utc(2026, 12, 10),
+        importance: 3,
+        effortMinutes: 45,
+      );
+
+      final copy = original.copyWith(
+        why: 'Replacement why',
+        clearWhy: true,
+        body: 'Replacement body',
+        clearBody: true,
+        parentId: 'replacement-parent',
+        clearParent: true,
+        areaId: 'replacement-area',
+        clearArea: true,
+        deadline: DateTime.utc(2026, 12, 20),
+        clearDeadline: true,
+        importance: 5,
+        clearImportance: true,
+        effortMinutes: 90,
+        clearEffort: true,
+      );
+
+      expect(copy.why, isNull);
+      expect(copy.body, isNull);
+      expect(copy.parentId, isNull);
+      expect(copy.areaId, isNull);
+      expect(copy.deadline, isNull);
+      expect(copy.importance, isNull);
+      expect(copy.effortMinutes, isNull);
+    });
+
+    // 26
+    test('updatedAt remains unchanged unless explicitly supplied', () {
+      final originalUpdated = DateTime.utc(2026, 11, 30, 10);
+      final nextUpdated = DateTime.utc(2026, 11, 30, 11);
+
+      final original = makeItem(updatedAt: originalUpdated);
+
+      expect(original.copyWith(title: 'Changed').updatedAt, originalUpdated);
+
+      expect(
+        original.copyWith(updatedAt: nextUpdated).updatedAt,
+        nextUpdated,
       );
     });
   });
