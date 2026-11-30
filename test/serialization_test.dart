@@ -352,5 +352,276 @@ void main() {
 
       expect(restored.toJson(), equals(original.toJson()));
     });
+    test('missing required JSON fields are rejected', () {
+      final valid = makeItem().toJson();
+
+      for (final field in [
+        'id',
+        'kind',
+        'title',
+        'state',
+        'progress',
+        'createdAt',
+        'updatedAt',
+      ]) {
+        final malformed = Map<String, dynamic>.from(valid)
+          ..remove(field);
+
+        expect(
+          () => Item.fromJson(malformed),
+          throwsA(anything),
+          reason: 'Missing "$field" should be rejected',
+        );
+      }
+    });
+
+    test('unknown item kind is rejected', () {
+      final json = makeItem().toJson();
+      json['kind'] = 'unknownKind';
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('unknown intention is rejected', () {
+      final json = makeItem().toJson();
+      json['state'] = {
+        'intention': 'unknownIntention',
+        'condition': 'ready',
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('unknown condition is rejected', () {
+      final json = makeItem().toJson();
+      json['state'] = {
+        'intention': 'pursuing',
+        'condition': 'unknownCondition',
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('invalid state combinations are rejected', () {
+      final json = makeItem().toJson();
+      json['state'] = {
+        'intention': 'parked',
+        'condition': 'active',
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<InvalidStateException>()),
+      );
+    });
+
+    test('unknown progress type is rejected', () {
+      final json = makeItem().toJson();
+      json['progress'] = {'type': 'unknownProgress'};
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('unknown recurrence type is rejected', () {
+      final json = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(1),
+      ).toJson();
+
+      json['recurrence'] = {'type': 'unknownRecurrence'};
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('invalid createdAt date is rejected', () {
+      final json = makeItem().toJson();
+      json['createdAt'] = 'not-a-date';
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('invalid updatedAt date is rejected', () {
+      final json = makeItem().toJson();
+      json['updatedAt'] = 'not-a-date';
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('invalid deadline date is rejected', () {
+      final json = makeItem().toJson();
+      json['deadline'] = 'not-a-date';
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('missing dependsOn defaults to empty collection', () {
+      final json = makeItem().toJson()
+        ..remove('dependsOn');
+
+      final restored = Item.fromJson(json);
+
+      expect(restored.dependsOn, isEmpty);
+    });
+
+    test('missing requires defaults to empty collection', () {
+      final json = makeItem().toJson()
+        ..remove('requires');
+
+      final restored = Item.fromJson(json);
+
+      expect(restored.requires, isEmpty);
+    });
+
+    test('missing nullable fields default to null', () {
+      final json = makeItem().toJson();
+
+      for (final field in [
+        'why',
+        'body',
+        'parentId',
+        'areaId',
+        'deadline',
+        'recurrence',
+        'importance',
+        'effortMinutes',
+      ]) {
+        json.remove(field);
+      }
+
+      final restored = Item.fromJson(json);
+
+      expect(restored.why, isNull);
+      expect(restored.body, isNull);
+      expect(restored.parentId, isNull);
+      expect(restored.areaId, isNull);
+      expect(restored.deadline, isNull);
+      expect(restored.recurrence, isNull);
+      expect(restored.importance, isNull);
+      expect(restored.effortMinutes, isNull);
+    });
+
+    test('routine without recurrence is rejected', () {
+      final json = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(1),
+      ).toJson();
+
+      json['recurrence'] = null;
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('non-routine with recurrence is rejected', () {
+      final json = makeItem().toJson();
+
+      json['recurrence'] = EveryNDays(1).toJson();
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('invalid recurrence interval is rejected', () {
+      final json = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(1),
+      ).toJson();
+
+      json['recurrence'] = {
+        'type': 'everyNDays',
+        'days': 0,
+        'graceDays': 0,
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('invalid recurrence grace days are rejected', () {
+      final json = makeItem(
+        kind: ItemKind.routine,
+        recurrence: EveryNDays(1),
+      ).toJson();
+
+      json['recurrence'] = {
+        'type': 'everyNDays',
+        'days': 1,
+        'graceDays': 366,
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('duplicate checklist IDs are rejected during deserialization', () {
+      final json = makeItem().toJson();
+
+      json['progress'] = {
+        'type': 'checklist',
+        'items': [
+          {'id': 'duplicate', 'text': 'First', 'done': false},
+          {'id': 'duplicate', 'text': 'Second', 'done': true},
+        ],
+      };
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('malformed JSON field types are rejected', () {
+      final json = makeItem().toJson();
+      json['id'] = 123;
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+    test('null required fields are rejected', () {
+      final json = makeItem().toJson();
+      json['title'] = null;
+
+      expect(
+        () => Item.fromJson(json),
+        throwsA(anything),
+      );
+    });
+
+
   });
 }
