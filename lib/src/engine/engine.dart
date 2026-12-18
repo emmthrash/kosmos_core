@@ -618,10 +618,16 @@ class KosmosEngine {
   // --------------------------------------------------------------- decisions
 
   List<Decision> get decisions {
+    final insertionOrder = {
+      for (var i = 0; i < _decisions.length; i++)
+        _decisions.keys.elementAt(i): i,
+    };
+
     final l = _decisions.values.toList();
     l.sort((a, b) {
-      final c = a.at.compareTo(b.at);
-      return c != 0 ? c : a.id.compareTo(b.id);
+      final byTime = a.at.compareTo(b.at);
+      if (byTime != 0) return byTime;
+      return insertionOrder[a.id]!.compareTo(insertionOrder[b.id]!);
     });
     return List.unmodifiable(l);
   }

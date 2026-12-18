@@ -242,6 +242,36 @@ void main() {
       expect(() => e.decide('nope', DecisionKind.accepted), throwsEngine);
     });
 
+    test('latest decision wins when timestamps are identical', () {
+      final c = Clock();
+      final e = KosmosEngine(now: c.call);
+      final t = e.create(ItemKind.task, 'T');
+
+      for (var i = 0; i < 9; i++) {
+        e.decide(t.id, DecisionKind.deferred);
+      }
+      final accepted = e.decide(t.id, DecisionKind.accepted);
+
+      expect(e.latestDecision(t.id)!.id, accepted.id);
+      expect(e.latestDecision(t.id)!.kind, DecisionKind.accepted);
+      expect(e.decisions.last.id, accepted.id);
+      expect(metis.recommend(e, ctx(c)).ranked.single.itemId, t.id);
+
+      final snapshot = jsonEncode(e.toJson());
+      final restored = KosmosEngine.fromJson(
+        jsonDecode(snapshot) as Map<String, dynamic>,
+        now: c.call,
+      );
+
+      expect(restored.latestDecision(t.id)!.id, accepted.id);
+      expect(restored.latestDecision(t.id)!.kind, DecisionKind.accepted);
+      expect(restored.decisions.last.id, accepted.id);
+      expect(
+        metis.recommend(restored, ctx(c)).ranked.single.itemId,
+        t.id,
+      );
+    });
+
     test('decisions survive a snapshot round trip', () {
       final c = Clock();
       final e = KosmosEngine(now: c.call);
