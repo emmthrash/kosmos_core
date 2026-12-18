@@ -545,9 +545,12 @@ class KosmosEngine {
     if (it.kind != ItemKind.routine || r == null) {
       throw EngineException('$id is not a routine');
     }
-    final today = _day(asOf ?? _now());
-    final occ = occurrencesFor(id);
-    final last = occ.isEmpty ? null : occ.last.at;
+    final now = (asOf ?? _now()).toUtc();
+    final today = _day(now);
+    final handled = occurrencesFor(id)
+        .where((o) => !o.at.toUtc().isAfter(now))
+        .toList();
+    final last = handled.isEmpty ? null : handled.last.at;
     final DateTime dueOn = switch (r) {
       EveryNDays(days: final n) =>
         last == null ? _day(it.createdAt) : _day(last).add(Duration(days: n)),

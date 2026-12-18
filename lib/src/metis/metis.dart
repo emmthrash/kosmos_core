@@ -182,10 +182,10 @@ class Metis {
         FactorKind.importance: _importance(engine, it),
         FactorKind.readiness: _readiness(it),
         FactorKind.impact: _impact(engine, it),
-        FactorKind.neglect: _neglect(engine, it, today),
+        FactorKind.neglect: _neglect(engine, it, now, today),
         FactorKind.effort: _effort(it),
         FactorKind.risk: _risk(engine, it, today),
-        FactorKind.momentum: _momentum(engine, it, today),
+        FactorKind.momentum: _momentum(engine, it, now, today),
         FactorKind.contextFit: _contextFit(it, context),
       };
       candidates.add(_Candidate(it, f, _key(f)));
@@ -334,9 +334,11 @@ class Metis {
         'unlocks ${waiting.length} item(s): $names$more');
   }
 
-  Factor _neglect(KosmosEngine e, Item it, DateTime today) {
-    var t = it.updatedAt;
-    final w = _lastWork(e, it);
+  Factor _neglect(
+      KosmosEngine e, Item it, DateTime now, DateTime today) {
+    var t = it.updatedAt.toUtc();
+    if (t.isAfter(now)) t = now;
+    final w = _lastWork(e, it, now);
     if (w != null && w.isAfter(t)) t = w;
     final days = today.difference(_day(t)).inDays;
     final level = days >= 30
@@ -406,11 +408,12 @@ class Metis {
             : 'delays "${worst.title}" due in $d day(s)');
   }
 
-  Factor _momentum(KosmosEngine e, Item it, DateTime today) {
+  Factor _momentum(
+      KosmosEngine e, Item it, DateTime now, DateTime today) {
     if (it.state.condition == Condition.active) {
       return const Factor(FactorKind.momentum, Level.high, 'currently active');
     }
-    final w = _lastWork(e, it);
+    final w = _lastWork(e, it, now);
     if (w != null) {
       final d = today.difference(_day(w)).inDays;
       if (d <= 2) {
@@ -457,14 +460,18 @@ class Metis {
 
   // ----------------------------------------------------------------- helpers
 
-  DateTime? _lastWork(KosmosEngine e, Item it) {
+  DateTime? _lastWork(KosmosEngine e, Item it, DateTime now) {
     DateTime? t;
     for (final s in e.sessionsFor(it.id)) {
-      final x = s.endedAt ?? s.startedAt;
-      if (t == null || x.isAfter(t)) t = x;
+      final x = (s.endedAt ?? s.startedAt).toUtc();
+      if (!x.isAfter(now) && (t == null || x.isAfter(t))) t = x;
     }
     for (final o in e.occurrencesFor(it.id)) {
-      if (!o.skipped && (t == null || o.at.isAfter(t))) t = o.at;
+      final at = o.at.toUtc();
+      if (!o.skipped && !at.isAfter(now) &&
+          (t == null || at.isAfter(t))) {
+        t = at;
+      }
     }
     return t;
   }

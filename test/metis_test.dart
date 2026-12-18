@@ -158,6 +158,53 @@ void main() {
       expect(s.ranked.last.factors[FactorKind.neglect]!.level, Level.none);
     });
 
+    test('future-dated restored activity does not create momentum', () {
+      final c = Clock();
+      final e = KosmosEngine(now: c.call);
+
+      final task = e.create(ItemKind.task, 'Old task');
+      e.start(task.id);
+      e.startSession(task.id);
+      e.stopSession();
+      e.pause(task.id);
+
+      final routine = e.create(
+        ItemKind.routine,
+        'Old routine',
+        recurrence: EveryNDays(1),
+      );
+      e.recordOccurrence(routine.id);
+
+      c.adv(20);
+
+      final snapshot =
+          jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>;
+
+      final sessions = snapshot['sessions'] as List;
+      (sessions.single as Map)['endedAt'] =
+          c.t.add(const Duration(days: 1)).toIso8601String();
+
+      final occurrences = snapshot['occurrences'] as List;
+      (occurrences.single as Map)['at'] =
+          c.t.add(const Duration(days: 1)).toIso8601String();
+
+      final restored = KosmosEngine.fromJson(snapshot, now: c.call);
+      final suggestions = metis.recommend(restored, ctx(c));
+
+      final taskFactors = suggestions.ranked
+          .singleWhere((r) => r.itemId == task.id)
+          .factors;
+      final routineFactors = suggestions.ranked
+          .singleWhere((r) => r.itemId == routine.id)
+          .factors;
+
+      expect(taskFactors[FactorKind.momentum]!.level, Level.none);
+      expect(taskFactors[FactorKind.neglect]!.level, Level.high);
+
+      expect(routineFactors[FactorKind.momentum]!.level, Level.none);
+      expect(routineFactors[FactorKind.neglect]!.level, Level.high);
+    });
+
     test('an active item carries momentum', () {
       final c = Clock();
       final e = KosmosEngine(now: c.call);
@@ -296,6 +343,32 @@ void main() {
       c.adv(3);
       s = metis.recommend(e, ctx(c));
       expect(s.ranked.single.factors[FactorKind.urgency]!.reason, 'routine is due');
+    });
+
+    test('future-dated restored occurrence does not advance due date', () {
+      final c = Clock();
+      final e = KosmosEngine(now: c.call);
+      final routine = e.create(
+        ItemKind.routine,
+        'Practise',
+        recurrence: EveryNDays(3),
+      );
+      e.recordOccurrence(routine.id);
+
+      c.adv(20);
+
+      final snapshot =
+          jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>;
+      final occurrences = snapshot['occurrences'] as List;
+      (occurrences.single as Map)['at'] =
+          c.t.add(const Duration(days: 1)).toIso8601String();
+
+      final restored = KosmosEngine.fromJson(snapshot, now: c.call);
+      final status = restored.routineStatus(routine.id, asOf: c.t);
+
+      expect(status.lastHandledAt, isNull);
+      expect(status.due, isTrue);
+      expect(status.dueOn, DateTime.utc(2026, 11, 29));
     });
   });
 
