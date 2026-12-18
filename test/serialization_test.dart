@@ -109,9 +109,7 @@ void main() {
         final original = makeItem(
           id: 'kind-${kind.name}',
           kind: kind,
-          recurrence: kind == ItemKind.routine
-              ? EveryNDays(2)
-              : null,
+          recurrence: kind == ItemKind.routine ? EveryNDays(2) : null,
         );
 
         final restored = roundTrip(original);
@@ -218,8 +216,7 @@ void main() {
       final restored = roundTrip(original);
 
       expect(restored.recurrence, isA<EveryNDays>());
-      expect(restored.recurrence!.toJson(),
-          original.recurrence!.toJson());
+      expect(restored.recurrence!.toJson(), original.recurrence!.toJson());
       expect(restored.toJson(), equals(original.toJson()));
     });
 
@@ -232,8 +229,7 @@ void main() {
       final restored = roundTrip(original);
 
       expect(restored.recurrence, isA<Weekly>());
-      expect(restored.recurrence!.toJson(),
-          original.recurrence!.toJson());
+      expect(restored.recurrence!.toJson(), original.recurrence!.toJson());
       expect(restored.toJson(), equals(original.toJson()));
     });
 
@@ -364,8 +360,7 @@ void main() {
         'createdAt',
         'updatedAt',
       ]) {
-        final malformed = Map<String, dynamic>.from(valid)
-          ..remove(field);
+        final malformed = Map<String, dynamic>.from(valid)..remove(field);
 
         expect(
           () => Item.fromJson(malformed),
@@ -479,8 +474,7 @@ void main() {
     });
 
     test('missing dependsOn defaults to empty collection', () {
-      final json = makeItem().toJson()
-        ..remove('dependsOn');
+      final json = makeItem().toJson()..remove('dependsOn');
 
       final restored = Item.fromJson(json);
 
@@ -488,8 +482,7 @@ void main() {
     });
 
     test('missing requires defaults to empty collection', () {
-      final json = makeItem().toJson()
-        ..remove('requires');
+      final json = makeItem().toJson()..remove('requires');
 
       final restored = Item.fromJson(json);
 
@@ -622,6 +615,141 @@ void main() {
       );
     });
 
+    group('Progress and occurrence serialization edge cases', () {
+      test('empty checklist survives JSON round trip', () {
+        final original = ChecklistProgress([]);
 
+        final restored = Progress.fromJson(original.toJson());
+
+        expect(restored, isA<ChecklistProgress>());
+        expect((restored as ChecklistProgress).items, isEmpty);
+        expect(restored.toJson(), original.toJson());
+      });
+
+      test('ChecklistItem defaults missing done to false', () {
+        final restored = ChecklistItem.fromJson({
+          'id': 'step-1',
+          'text': 'Prepare workspace',
+        });
+
+        expect(restored.done, isFalse);
+        expect(restored.note, isNull);
+      });
+
+      test('ChecklistItem preserves optional note and completion', () {
+        const original = ChecklistItem(
+          id: 'step-1',
+          text: 'Run tests',
+          done: true,
+          note: 'All tests passed',
+        );
+
+        final restored = ChecklistItem.fromJson(original.toJson());
+
+        expect(restored.toJson(), original.toJson());
+      });
+
+      test('checklist ordering survives JSON round trip', () {
+        final original = ChecklistProgress(const [
+          ChecklistItem(id: 'c', text: 'Third'),
+          ChecklistItem(id: 'a', text: 'First'),
+          ChecklistItem(id: 'b', text: 'Second'),
+        ]);
+
+        final restored =
+            Progress.fromJson(jsonDecode(jsonEncode(original.toJson())));
+
+        expect(
+          (restored as ChecklistProgress).items.map((item) => item.id).toList(),
+          ['c', 'a', 'b'],
+        );
+      });
+
+      test('decimal quantified progress survives JSON round trip', () {
+        final original = QuantifiedProgress(
+          current: 12.75,
+          target: 50.5,
+          unit: 'hours',
+        );
+
+        final restored =
+            Progress.fromJson(original.toJson()) as QuantifiedProgress;
+
+        expect(restored.current, 12.75);
+        expect(restored.target, 50.5);
+        expect(restored.unit, 'hours');
+      });
+
+      test('zero quantified progress survives JSON round trip', () {
+        final original = QuantifiedProgress(
+          current: 0,
+          target: 10,
+          unit: 'tasks',
+        );
+
+        final restored =
+            Progress.fromJson(original.toJson()) as QuantifiedProgress;
+
+        expect(restored.current, 0);
+        expect(restored.fraction, 0);
+      });
+
+      test('completed occurrence survives JSON round trip', () {
+        final original = Occurrence(
+          id: 'occ-1',
+          routineId: 'routine-1',
+          at: DateTime.utc(2026, 12, 1, 9),
+          note: 'Completed normally',
+        );
+
+        final restored = Occurrence.fromJson(original.toJson());
+
+        expect(restored.toJson(), original.toJson());
+        expect(restored.skipped, isFalse);
+        expect(restored.note, 'Completed normally');
+      });
+
+      test('skipped occurrence survives JSON round trip', () {
+        final original = Occurrence(
+          id: 'occ-2',
+          routineId: 'routine-1',
+          at: DateTime.utc(2026, 12, 2, 9),
+          skipped: true,
+          note: 'Exams',
+        );
+
+        final restored = Occurrence.fromJson(original.toJson());
+
+        expect(restored.toJson(), original.toJson());
+        expect(restored.skipped, isTrue);
+        expect(restored.note, 'Exams');
+      });
+
+      test('occurrence defaults missing optional fields', () {
+        final restored = Occurrence.fromJson({
+          'id': 'occ-3',
+          'routineId': 'routine-1',
+          'at': '2026-12-03T09:00:00.000Z',
+        });
+
+        expect(restored.skipped, isFalse);
+        expect(restored.note, isNull);
+      });
+
+      test('occurrence timestamps serialize in UTC', () {
+        final local = DateTime(2026, 12, 4, 12);
+
+        final original = Occurrence(
+          id: 'occ-4',
+          routineId: 'routine-1',
+          at: local,
+        );
+
+        expect(
+          original.toJson()['at'],
+          local.toUtc().toIso8601String(),
+        );
+      });
+    });
   });
 }
