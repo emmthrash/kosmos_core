@@ -175,4 +175,113 @@ void main() {
     File(path).writeAsStringSync('nope');
     expect(() => store.importFrom(path), throwsA(isA<StoreCorruptException>()));
   });
+
+
+  test('complete workspace survives save, restore, and continued use', () {
+    final e = KosmosEngine(now: fixed);
+
+    // Workspace structure.
+    final area = e.create(ItemKind.area, 'Learning');
+    final mission = e.create(ItemKind.mission, 'Build technical skills');
+    final project = e.create(
+      ItemKind.project,
+      'KOSMOS',
+      parentId: mission.id,
+      areaId: area.id,
+    );
+
+    // Checklist task.
+    final checklist = e.create(
+      ItemKind.task,
+      'Complete core engine',
+      parentId: project.id,
+      areaId: area.id,
+    );
+    e.addChecklistItem(checklist.id, 'Domain model');
+    e.addChecklistItem(checklist.id, 'Persistence');
+    e.setChecklistDone(checklist.id, 's1', true);
+
+    // Quantified task.
+    final quantified = e.create(
+      ItemKind.task,
+      'Study mathematics',
+      parentId: project.id,
+      progress: QuantifiedProgress(
+        current: 0,
+        target: 10,
+        unit: 'hours',
+      ),
+    );
+    e.recordQuantity(quantified.id, 2.5);
+
+    // Recurring routine with both kinds of occurrence.
+    final routine = e.create(
+      ItemKind.routine,
+      'Daily review',
+      parentId: project.id,
+      recurrence: EveryNDays(1),
+    );
+    e.recordOccurrence(routine.id, note: 'Completed review');
+    e.skipOccurrence(routine.id, note: 'Deliberately skipped');
+
+    // Active task and open execution session.
+    final activeTask = e.create(
+      ItemKind.task,
+      'Test persistence',
+      parentId: project.id,
+    );
+    e.start(activeTask.id);
+    e.startSession(activeTask.id, note: 'Started integration testing');
+    e.recordInterruption(note: 'Brief interruption');
+    e.addSessionNote('Persistence test in progress');
+
+    // Record a decision about a recommendation.
+    e.decide(
+      activeTask.id,
+      DecisionKind.accepted,
+      note: 'Proceed with testing',
+    );
+
+    // Capture the complete snapshot before saving.
+    final original = jsonEncode(e.toJson());
+    final expectedNextId = e.toJson()['nextId'] as int;
+
+    store.save(e);
+
+    final result = store.load();
+    final restored = result.engine;
+
+    expect(result.source, LoadSource.main);
+    expect(result.warnings, isEmpty);
+    expect(jsonEncode(restored.toJson()), original);
+    expect(restored.validate(), isEmpty);
+
+    // Verify restored domain records.
+    expect(restored.items.length, 7);
+    expect(restored.occurrencesFor(routine.id), hasLength(2));
+    expect(
+      restored.occurrencesFor(routine.id).map((o) => o.skipped).toList(),
+      [false, true],
+    );
+
+    expect(restored.decisions, hasLength(1));
+    expect(restored.decisions.single.kind, DecisionKind.accepted);
+
+    expect(restored.openSession, isNotNull);
+    expect(restored.openSession!.itemId, activeTask.id);
+    expect(restored.openSession!.interruptions, 1);
+    expect(restored.openSession!.notes, hasLength(3));
+
+    // Verify that the restored engine can continue its work.
+    final closed = restored.stopSession(note: 'Testing completed');
+    expect(closed.isOpen, isFalse);
+    expect(closed.notes, hasLength(4));
+
+    final next = restored.create(ItemKind.task, 'Created after restore');
+    expect(next.id, 'task-$expectedNextId');
+    expect(restored.validate(), isEmpty);
+  });
+
+
+
 }
